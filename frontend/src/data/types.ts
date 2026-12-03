@@ -152,3 +152,46 @@ export type DependencyMap = {
     role: string
   }>
 }
+
+// ── 工作台通用资源类型 ─────────────────────────────────────
+
+export type ModuleMeta = {
+  key: string
+  name: string
+  entity: string
+  desc: string
+  fields: string[]
+  /** 登记表单实际收集的字段；缺省时等于 fields（系统生成字段不在此列） */
+  createFields?: string[]
+  statuses: string[]
+  actions: string[]
+  hold: { action: string; match_field: string; source: string; source_status: string; message: string } | null
+  actionTargets: Record<string, string>
+  metrics: string[]
+}
+
+export type EntryRow = {
+  id: number
+  status: string
+  pending?: boolean
+  abnormal?: boolean
+  [field: string]: any
+}
+
+export type ActionResult = {
+  ok: boolean
+  message: string
+  entry: EntryRow | null
+}
+
+export type PageResult = {
+  items: EntryRow[]
+  total: number
+  page: number
+  size: number
+}
+
+export type OverviewResult = {
+  cards: { label: string; value: number }[]
+  modules: { name: string; created: number; pending: number; abnormal: number }[]
+}

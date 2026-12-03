@@ -38,11 +38,20 @@ export async function runAction(
   key: string,
   id: number,
   action: string,
+  params: Record<string, string> = {},
 ): Promise<ActionResult> {
   const response = await request(`/api/${key}/${id}/actions`, {
     method: 'POST',
-    body: JSON.stringify({ action }),
+    body: JSON.stringify({ action, params }),
   })
+  return await response.json()
+}
+
+/** 停站交接接续办理工作台：凭交接回执核对原站资料与补传请求 */
+export async function loadHandoverContinuation(receipt: string): Promise<any> {
+  const query = new URLSearchParams({ receipt })
+  const response = await request(`/api/handover/continuation?${query}`)
+  if (!response.ok) throw new Error('接续办理资料读取失败')
   return await response.json()
 }
 

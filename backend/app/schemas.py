@@ -29,3 +29,5 @@ class EntryPayload(BaseModel):
 class ActionPayload(BaseModel):
     action: str
     remark: str | None = None
+    # 续办类动作需要携带受理号/交接回执等凭证，统一走 params，路由层不做业务判断。
+    params: dict[str, Any] = Field(default_factory=dict)

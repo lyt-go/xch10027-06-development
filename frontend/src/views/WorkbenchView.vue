@@ -72,6 +72,65 @@
         </article>
       </div>
     </div>
+    <!-- 停站交接接续办理面板：水质工作台与交接模块共用，凭回执处理补传请求 -->
+    <div v-if="['water_quality', 'station_handover'].includes(meta.key)" class="handover-panel">
+      <h3 class="dash-title">停站交接接续办理</h3>
+      <form class="handover-lookup" @submit.prevent="loadContinuation()">
+        <input
+          v-model="handoverReceipt"
+          data-testid="handover-receipt-input"
+          placeholder="输入停站交接回执编号，如 HD-2026-0001"
+        />
+        <button class="btn" data-testid="handover-lookup" type="submit">凭回执核对原站资料</button>
+      </form>
+      <div v-if="continuation" class="handover-result">
+        <p v-if="!continuation.found" class="error-text">
+          回执 {{ handoverReceipt }} 不存在或未受理：{{ continuation.message }}
+        </p>
+        <template v-else>
+          <div class="handover-meta">
+            <span>回执：<strong>{{ continuation['回执编号'] }}</strong></span>
+            <span>交接状态：<strong>{{ continuation['交接状态'] }}</strong></span>
+            <span>原站：{{ continuation['原站名称'] }}</span>
+            <span>代理站：{{ continuation['代理站名称'] }}</span>
+          </div>
+          <div class="handover-summary" data-testid="handover-summary">
+            <span>清单水质：<strong>{{ continuation['清单总数'] }}</strong> 笔</span>
+            <span>有效上传数：<strong>{{ continuation['有效上传数'] }}</strong></span>
+            <span>待补传：<strong>{{ continuation['待补传数'] }}</strong></span>
+          </div>
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>水样编号</th><th>原采样地点</th><th>原采样时间</th>
+                <th>当前状态</th><th>上传受理号</th><th>最终送成方</th><th>送成时间</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="item in continuation.items" :key="item.id" data-testid="handover-item">
+                <td>{{ item['水样编号'] }}</td>
+                <td>{{ item['原采样地点'] }}</td>
+                <td>{{ item['原采样时间'] }}</td>
+                <td>{{ item['当前状态'] }}</td>
+                <td>{{ item['上传受理号'] || '—' }}</td>
+                <td>
+                  <strong :data-testid="`final-sender-${item.id}`">{{ item['最终送成方'] || '尚未送成' }}</strong>
+                </td>
+                <td>{{ item['送成时间'] || '—' }}</td>
+              </tr>
+            </tbody>
+          </table>
+          <div v-if="continuation.drafts?.length" class="draft-box">
+            <h4>未列入交接的草稿（不予接收）</h4>
+            <ul>
+              <li v-for="draft in continuation.drafts" :key="draft.id" data-testid="handover-draft">
+                {{ draft['水样编号'] }}（{{ draft['当前状态'] }}）：{{ draft['处置结果'] }}
+              </li>
+            </ul>
+          </div>
+        </template>
+      </div>
+    </div>
     <div class="stat-row">
       <article v-for="item in stats" :key="item.label" class="stat-card">
         <span class="stat-label">{{ item.label }}</span>
@@ -127,7 +186,7 @@
     <div v-if="showCreate" class="modal-backdrop" data-testid="create-modal">
       <form class="modal" @submit.prevent="submitCreate">
         <h3>登记{{ meta.entity }}</h3>
-        <label v-for="field in meta.fields" :key="field" class="create-field">
+        <label v-for="field in createFields" :key="field" class="create-field">
           <span>{{ field }}</span>
           <input v-model="createValues[field]" :data-testid="`create-${field}`" :required="meta.fields.slice(0, 3).includes(field)" />
         </label>
@@ -162,9 +221,12 @@ const {
   showCreate,
   creating,
   createValues,
+  createFields,
   stationMapData,
   redTideData,
   redTideRisk,
+  handoverReceipt,
+  continuation,
   stats,
   stationChains,
   statusSummary,
@@ -174,6 +236,8 @@ const {
   openCreate,
   submitCreate,
   runAction,
+  loadContinuation,
+  reload,
 } = useWorkbench(props.moduleKey)
 </script>
 
@@ -315,5 +379,60 @@ const {
 .cross-links-cell .cross-link-tag {
   display: block;
   margin: 1px 0;
+}
+.handover-panel {
+  background: linear-gradient(135deg, #fdf6ec 0%, #fffaf0 100%);
+  border: 1px solid #e8c98d;
+  border-radius: 8px;
+  padding: 16px;
+  margin-bottom: 16px;
+}
+.handover-lookup {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.handover-lookup input {
+  flex: 1;
+  padding: 8px 10px;
+  border: 1px solid #d5b87a;
+  border-radius: 4px;
+}
+.handover-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  font-size: 13px;
+  margin-bottom: 10px;
+  color: #7a5b1e;
+}
+.handover-summary {
+  display: flex;
+  gap: 18px;
+  background: #fff;
+  border-radius: 6px;
+  padding: 8px 12px;
+  margin-bottom: 10px;
+  font-size: 13px;
+  color: #7a5b1e;
+}
+.handover-result .data-table {
+  font-size: 12px;
+}
+.draft-box {
+  margin-top: 10px;
+  background: #fff;
+  border: 1px dashed #e0a94f;
+  border-radius: 6px;
+  padding: 8px 12px;
+  font-size: 12px;
+}
+.draft-box h4 {
+  margin: 0 0 6px;
+  color: #b9770e;
+}
+.draft-box ul {
+  margin: 0;
+  padding-left: 18px;
 }
 </style>

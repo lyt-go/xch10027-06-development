@@ -8,8 +8,17 @@ import {
   runAction as applyAction,
   loadStationMap,
   loadRedTidePanel,
+  loadHandoverContinuation,
 } from '@/api/backend-service'
 import type { EntryRow } from '@/data/types'
+
+// 需要凭证的续办类动作：确认送达时由值班长选择原班受理号或代理交接回执通道。
+const PARAM_ACTIONS: Record<string, { prompt: string; paramKey: string; label: string }[]> = {
+  确认送达: [
+    { prompt: '原班通道：输入本次上传受理号', paramKey: '受理号', label: '用受理号确认送达（原班旧号）' },
+    { prompt: '代理通道：输入停站交接回执编号', paramKey: '交接回执', label: '用交接回执确认送达（代理接续）' },
+  ],
+}
 
 export function useWorkbench(moduleKey: string) {
   const meta = moduleMeta(moduleKey)
@@ -18,6 +27,7 @@ export function useWorkbench(moduleKey: string) {
   const errorMessage = ref('')
   const filters = ref<Record<string, string>>({})
   const filterFields = meta.fields.slice(0, 3)
+  const createFields = meta.createFields ?? meta.fields
   const showCreate = ref(false)
   const creating = ref(false)
   const createValues = ref<Record<string, string>>({})
@@ -27,14 +37,36 @@ export function useWorkbench(moduleKey: string) {
   const redTideData = ref<any>(null)
   const redTideRisk = ref<string>('low')
 
-  const stats = computed(() => [
-    { label: meta.metrics[0], value: total.value },
-    { label: meta.metrics[1], value: rows.value.filter((row) => row.status === meta.statuses[1]).length },
-    {
-      label: meta.metrics[2],
-      value: rows.value.filter((row) => row.status === (meta.statuses.includes('已确认') ? '已确认' : meta.statuses[meta.statuses.length - 1])).length,
-    },
-  ])
+  // 停站交接接续办理面板
+  const handoverReceipt = ref('')
+  const continuation = ref<any>(null)
+
+  const stats = computed(() => {
+    // 停站交接：待受理 / 已受理（含已关闭）/ 待处理
+    if (meta.key === 'station_handover') {
+      return [
+        { label: meta.metrics[0], value: total.value },
+        { label: meta.metrics[1], value: rows.value.filter((row) => row.status === '已受理' || row.status === '已关闭').length },
+        { label: meta.metrics[2], value: rows.value.filter((row) => row.status === '待受理').length },
+      ]
+    }
+    // 水质监测：数据总数 / 待上传（含已采集待传）/ 已上传
+    if (meta.key === 'water_quality') {
+      return [
+        { label: meta.metrics[0], value: total.value },
+        { label: meta.metrics[1], value: rows.value.filter((row) => ['已采集', '待上传'].includes(String(row.status))).length },
+        { label: meta.metrics[2], value: rows.value.filter((row) => row.status === '已上传').length },
+      ]
+    }
+    return [
+      { label: meta.metrics[0], value: total.value },
+      { label: meta.metrics[1], value: rows.value.filter((row) => row.status === meta.statuses[1]).length },
+      {
+        label: meta.metrics[2],
+        value: rows.value.filter((row) => row.status === (meta.statuses.includes('已确认') ? '已确认' : meta.statuses[meta.statuses.length - 1])).length,
+      },
+    ]
+  })
 
   const stationChains = computed(() => {
     if (meta.key !== 'station_register' || !rows.value.length) return []
@@ -83,7 +115,7 @@ export function useWorkbench(moduleKey: string) {
   }
 
   function openCreate() {
-    createValues.value = Object.fromEntries(meta.fields.map((field) => [field, '']))
+    createValues.value = Object.fromEntries(createFields.map((field) => [field, '']))
     errorMessage.value = ''
     showCreate.value = true
   }
@@ -106,11 +138,60 @@ export function useWorkbench(moduleKey: string) {
   async function runAction(action: string, row: EntryRow) {
     errorMessage.value = ''
     try {
-      const result = await applyAction(meta.key, Number(row.id), action)
+      const params = await collectActionParams(action, row)
+      if (params === null) return // 值班长取消了凭证输入
+      const result = await applyAction(meta.key, Number(row.id), action, params)
       if (!result.ok) throw new Error(result.message)
       await reload()
+      if (meta.key === 'water_quality' && continuation.value) {
+        await loadContinuation(handoverReceipt.value)
+      }
     } catch (error) {
       errorMessage.value = error instanceof Error ? error.message : '操作失败'
+    }
+  }
+
+  // 确认送达必须带凭证：原班给受理号，代理站给交接回执，二选一。
+  async function collectActionParams(
+    action: string,
+    row: EntryRow,
+  ): Promise<Record<string, string> | null> {
+    const rules = PARAM_ACTIONS[action]
+    if (!rules) return {}
+    const channel = window.prompt(
+      `请选择「${action}」的办理通道：\n` +
+        rules.map((rule, idx) => `${idx + 1}. ${rule.label}`).join('\n') +
+        '\n\n输入 1 或 2（取消则不发送）：',
+      '1',
+    )
+    if (channel === null) return null
+    const rule = channel.trim() === '2' ? rules[1] : rules[0]
+    const credential = window.prompt(
+      `${rule.prompt}（水样 ${row['水样编号'] ?? row.id}）：`,
+      String(row[rule.paramKey === '受理号' ? '上传受理号' : '交接回执'] ?? ''),
+    )
+    if (credential === null) return null
+    if (!credential.trim()) {
+      errorMessage.value = `${rule.paramKey}不能为空，${action}未发送`
+      return null
+    }
+    return { [rule.paramKey]: credential.trim() }
+  }
+
+  async function loadContinuation(receipt?: string) {
+    const code = (receipt ?? handoverReceipt.value).trim()
+    if (!code) {
+      errorMessage.value = '请输入停站交接回执编号'
+      return
+    }
+    errorMessage.value = ''
+    try {
+      handoverReceipt.value = code
+      continuation.value = await loadHandoverContinuation(code)
+      await reload()
+    } catch (error) {
+      continuation.value = null
+      errorMessage.value = error instanceof Error ? error.message : '接续办理资料读取失败'
     }
   }
 
@@ -158,9 +239,12 @@ export function useWorkbench(moduleKey: string) {
     showCreate,
     creating,
     createValues,
+    createFields,
     stationMapData,
     redTideData,
     redTideRisk,
+    handoverReceipt,
+    continuation,
     stats,
     stationChains,
     statusSummary,
@@ -170,6 +254,7 @@ export function useWorkbench(moduleKey: string) {
     openCreate,
     submitCreate,
     runAction,
+    loadContinuation,
     reload,
   }
 }

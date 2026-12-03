@@ -53,10 +53,11 @@ class DataGenerator:
         temp = round(random.uniform(10, 30), 1); sal = round(random.uniform(28, 35), 1)
         do_val = round(random.uniform(3, 9), 1); ph = round(random.uniform(7.5, 8.5), 2)
         turb = round(random.uniform(1, 20), 1)
-        statuses = ["待采集", "已采集", "已上传", "异常数据"]
+        statuses = ["待采集", "已采集", "待上传", "已上传", "异常数据"]
         st = random.choice(statuses)
-        return {"id": idx, "status": st, "pending": st in ("待采集","已采集"),
+        return {"id": idx, "status": st, "pending": st in ("待采集", "已采集", "待上传"),
                 "abnormal": st == "异常数据", "监测站点": random.choice(cls.STATION_NAMES),
+                "水样编号": f"wq_{idx:02d}",
                 "水温读数": f"{temp}℃", "盐度读数": f"{sal}psu",
                 "溶解氧": f"{do_val}mg/L", "pH值": str(ph), "浊度": f"{turb}NTU",
                 "监测时间": cls._random_dt(), "备注说明": f"生成#{idx}"}
